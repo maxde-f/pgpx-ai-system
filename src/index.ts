@@ -12,6 +12,8 @@ import { initializeDatabase } from './database/connection';
 import { TelegramBot } from './integrations/telegram/bot';
 import { ClaudeClient } from './core/claude';
 import { MemoryService } from './services/memory.service';
+import { AgentCoordinator } from './agents/agent.coordinator';
+import { CoderAgent, ProjectManagerAgent, QAAgent, DevOpsAgent } from './agents';
 
 // Load environment variables
 dotenv.config();
@@ -46,12 +48,32 @@ async function main() {
     await memoryService.initialize();
     logger.info('✅ Memory system initialized');
 
+    // Initialize Agent Team
+    logger.info('👥 Initializing AI Agent Team...');
+    const agentCoordinator = new AgentCoordinator();
+
+    // Create and register specialized agents
+    const coderAgent = new CoderAgent(claude, memoryService);
+    const projectManagerAgent = new ProjectManagerAgent(claude, memoryService);
+    const qaAgent = new QAAgent(claude, memoryService);
+    const devopsAgent = new DevOpsAgent(claude, memoryService);
+
+    agentCoordinator.registerAgent('coder', coderAgent);
+    agentCoordinator.registerAgent('project-manager', projectManagerAgent);
+    agentCoordinator.registerAgent('qa', qaAgent);
+    agentCoordinator.registerAgent('devops', devopsAgent);
+
+    logger.info('✅ AI Agent Team initialized', {
+      agents: agentCoordinator.getRegisteredAgents()
+    });
+
     // Initialize Telegram bot
     logger.info('💬 Starting Telegram bot...');
     const telegramBot = new TelegramBot({
       token: process.env.TELEGRAM_BOT_TOKEN!,
       claude,
-      memoryService
+      memoryService,
+      agentCoordinator
     });
     await telegramBot.start();
     logger.info('✅ Telegram bot started');
@@ -61,12 +83,21 @@ async function main() {
     logger.info('');
     logger.info('💡 I\'m ready to:');
     logger.info('   - Answer questions from project memory');
-    logger.info('   - Store decisions and context');
-    logger.info('   - Help with technical discussions');
+    logger.info('   - Auto-detect and store decisions');
+    logger.info('   - Generate technical specifications');
+    logger.info('   - Delegate tasks to specialized AI agents');
+    logger.info('   - Coordinate development team');
     logger.info('   - Remember everything about PGPX');
+    logger.info('');
+    logger.info('👥 AI Agent Team:');
+    logger.info('   - Coder Agent: Code development, debugging, refactoring');
+    logger.info('   - Project Manager Agent: Planning, roadmaps, coordination');
+    logger.info('   - QA Agent: Testing, quality assurance, bug reporting');
+    logger.info('   - DevOps Agent: Infrastructure, CI/CD, deployment');
     logger.info('');
     logger.info('📱 Telegram: Send me a message in your team chat');
     logger.info('🧠 Memory: I\'ll remember and learn from every conversation');
+    logger.info('🤖 Agents: Use /agent command to delegate tasks');
     logger.info('');
 
     // Graceful shutdown

@@ -7,8 +7,10 @@
 import TelegramBotAPI from 'node-telegram-bot-api';
 import { ClaudeClient } from '../../core/claude';
 import { MemoryService } from '../../services/memory.service';
+import { AgentCoordinator } from '../../agents/agent.coordinator';
 import { createLogger } from '../../utils/logger';
 import { handleMessage, handleCommand } from './handlers';
+import { handleAgentCommand } from './agent-handlers';
 
 const logger = createLogger('telegram-bot');
 
@@ -16,20 +18,25 @@ export interface TelegramBotConfig {
   token: string;
   claude: ClaudeClient;
   memoryService: MemoryService;
+  agentCoordinator?: AgentCoordinator;
 }
 
 export class TelegramBot {
   private bot: TelegramBotAPI;
   private claude: ClaudeClient;
   private memoryService: MemoryService;
+  private agentCoordinator?: AgentCoordinator;
   private isRunning: boolean = false;
 
   constructor(config: TelegramBotConfig) {
     this.bot = new TelegramBotAPI(config.token, { polling: false });
     this.claude = config.claude;
     this.memoryService = config.memoryService;
+    this.agentCoordinator = config.agentCoordinator;
 
-    logger.info('Telegram bot initialized');
+    logger.info('Telegram bot initialized', {
+      agentsEnabled: !!this.agentCoordinator
+    });
   }
 
   async start(): Promise<void> {
@@ -53,6 +60,19 @@ export class TelegramBot {
     this.bot.onText(/\/search (.+)/, (msg, match) =>
       handleCommand(msg, match, this.bot, this.claude, this.memoryService, 'search')
     );
+
+    // Agent commands (if coordinator is available)
+    if (this.agentCoordinator) {
+      this.bot.onText(/\/agent (.+)/, (msg, match) =>
+        handleAgentCommand(msg, match, this.bot, this.agentCoordinator!, 'delegate')
+      );
+      this.bot.onText(/\/agents/, (msg) =>
+        handleAgentCommand(msg, null, this.bot, this.agentCoordinator!, 'list')
+      );
+      this.bot.onText(/\/tasks/, (msg) =>
+        handleAgentCommand(msg, null, this.bot, this.agentCoordinator!, 'tasks')
+      );
+    }
 
     // Handle regular messages
     this.bot.on('message', async (msg) => {
@@ -110,6 +130,24 @@ export class TelegramBot {
 
   private async handleHelp(msg: TelegramBotAPI.Message): Promise<void> {
     const chatId = msg.chat.id;
+    const agentSection = this.agentCoordinator ? `
+**🤖 Работа с AI агентами:**
+
+/agent <запрос> - Делегировать задачу команде агентов
+Пример: \`/agent Создай функцию для валидации email на TypeScript\`
+
+/agents - Показать список доступных агентов
+
+/tasks - Показать текущие задачи агентов
+
+**Доступные агенты:**
+• 👨‍💻 Coder - Разработка кода, отладка, рефакторинг
+• 📊 Project Manager - Планирование, roadmap, координация
+• 🧪 QA - Тестирование, написание тестов, багрепорты
+• 🚀 DevOps - Инфраструктура, CI/CD, deployment
+
+` : '';
+
     const helpMessage = `
 📖 **Справка по командам PGPX AI**
 
@@ -131,7 +169,7 @@ export class TelegramBot {
 
 /search <запрос> - Найти в памяти проекта
 Пример: \`/search quadratic funding\`
-
+${agentSection}
 **Обычные сообщения:**
 
 Просто напишите сообщение, и я отвечу используя контекст проекта и историю наших разговоров.
@@ -142,7 +180,7 @@ export class TelegramBot {
 • "Что решили про интеграцию с Asana?"
 
 ---
-💡 Я помню весь контекст проекта и могу отвечать на русском или английском языке.
+💡 Я помню весь контекст проекта, автоматически детектирую решения и координирую команду AI агентов.
     `.trim();
 
     await this.bot.sendMessage(chatId, helpMessage, { parse_mode: 'Markdown' });
